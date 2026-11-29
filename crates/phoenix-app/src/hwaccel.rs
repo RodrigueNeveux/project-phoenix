@@ -130,9 +130,9 @@ mod tests {
         std::fs::write(d.join("icd/nvidia_icd.json"), "{}").unwrap();
         assert!(nvidia_only_env(&[icd.as_path()], &[egl.as_path()], false).is_empty());
         assert_eq!(nvidia_only_env(&[icd.as_path()], &[egl.as_path()], true), vec![("VK_LOADER_DRIVERS_SELECT", "nvidia_icd*".to_owned())]);
-        std::fs::write(d.join("egl/10_nvidia.json"), "{}").unwrap();
+        std::fs::write(egl.join("10_nvidia.json"), "{}").unwrap();
         let env = nvidia_only_env(&[icd.as_path()], &[egl.as_path()], true);
-        assert_eq!(env[1], ("__EGL_VENDOR_LIBRARY_FILENAMES", d.join("egl/10_nvidia.json").to_string_lossy().into_owned()));
+        assert_eq!(env[1], ("__EGL_VENDOR_LIBRARY_FILENAMES", egl.join("10_nvidia.json").to_string_lossy().into_owned()));
         let _ = std::fs::remove_dir_all(&d);
     }
 
