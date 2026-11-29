@@ -2983,7 +2983,6 @@ dependencies = [
 [[package]]
 name = "gpui-pre"
 version = "0.3.12"
-source = "git+https://github.com/RoxasYTB/project-phoenix?rev=d70204a8a2e71e6bd198367bb9edaa1594bfc7ec#d70204a8a2e71e6bd198367bb9edaa1594bfc7ec"
 dependencies = [
  "accesskit",
  "anyhow",
@@ -3423,7 +3422,6 @@ dependencies = [
 [[package]]
 name = "gpui-pre-wgpu"
 version = "0.3.12"
-source = "git+https://github.com/RoxasYTB/project-phoenix?rev=d70204a8a2e71e6bd198367bb9edaa1594bfc7ec#d70204a8a2e71e6bd198367bb9edaa1594bfc7ec"
 dependencies = [
  "anyhow",
  "bytemuck",

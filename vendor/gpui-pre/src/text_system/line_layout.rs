@@ -594,11 +594,11 @@ impl LineLayoutCache {
         current_frame.used_wrapped_lines.clear();
     }
 
-    pub fn layout_wrapped_line<Text>(
+    pub(super) fn layout_wrapped_line<Text>(
         &self,
         text: Text,
         font_size: Pixels,
-        runs: &[FontRun],
+        runs: &[LayoutRun],
         wrap_width: Option<Pixels>,
         max_lines: Option<usize>,
     ) -> Arc<WrappedLineLayout>
@@ -668,11 +668,11 @@ impl LineLayoutCache {
         }
     }
 
-    pub fn layout_line<Text>(
+    pub(super) fn layout_line<Text>(
         &self,
         text: Text,
         font_size: Pixels,
-        runs: &[FontRun],
+        runs: &[LayoutRun],
         force_width: Option<Pixels>,
     ) -> Arc<LineLayout>
     where
@@ -705,9 +705,16 @@ impl LineLayoutCache {
             layout
         } else {
             let text = SharedString::from(text);
-            let mut layout = self
-                .platform_text_system
-                .layout_line(&text, font_size, runs);
+            let platform_runs: SmallVec<[FontRun; 4]> = runs
+                .iter()
+                .map(|run| FontRun {
+                    len: run.len,
+                    font_id: run.font_id,
+                })
+                .collect();
+            let mut layout =
+                self.platform_text_system
+                    .layout_line(&text, font_size, &platform_runs);
 
             if let Some(force_width) = force_width {
                 apply_force_width_to_layout(&mut layout, force_width);
@@ -777,7 +784,7 @@ fn apply_force_width_to_layout(layout: &mut LineLayout, force_width: Pixels) {
 }
 
 /// Adds `letter_spacing` after every glyph cluster, like CSS `letter-spacing`.
-fn apply_letter_spacing_to_layout(layout: &mut LineLayout, runs: &[FontRun]) {
+fn apply_letter_spacing_to_layout(layout: &mut LineLayout, runs: &[LayoutRun]) {
     if runs.iter().all(|run| run.letter_spacing == Pixels::ZERO) {
         return;
     }
@@ -821,7 +828,13 @@ fn apply_letter_spacing_to_layout(layout: &mut LineLayout, runs: &[FontRun]) {
 pub struct FontRun {
     pub len: usize,
     pub font_id: FontId,
-    pub letter_spacing: Pixels,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
+pub(super) struct LayoutRun {
+    pub(super) len: usize,
+    pub(super) font_id: FontId,
+    pub(super) letter_spacing: Pixels,
 }
 
 trait AsCacheKeyRef {
@@ -832,7 +845,7 @@ trait AsCacheKeyRef {
 struct CacheKey {
     text: SharedString,
     font_size: Pixels,
-    runs: SmallVec<[FontRun; 1]>,
+    runs: SmallVec<[LayoutRun; 1]>,
     wrap_width: Option<Pixels>,
     force_width: Option<Pixels>,
 }
@@ -841,7 +854,7 @@ struct CacheKey {
 struct CacheKeyRef<'a> {
     text: &'a str,
     font_size: Pixels,
-    runs: &'a [FontRun],
+    runs: &'a [LayoutRun],
     wrap_width: Option<Pixels>,
     force_width: Option<Pixels>,
 }

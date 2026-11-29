@@ -15,6 +15,7 @@ pub use gradient::*;
 pub use text_animation::*;
 pub use line::*;
 pub use line_layout::*;
+use line_layout::LayoutRun;
 pub use line_wrapper::*;
 pub use rich::{RichText, TextBox};
 use schemars::JsonSchema;
@@ -455,7 +456,7 @@ impl TextSystem {
             .layout_line(
                 buffer,
                 font_size,
-                &[FontRun { letter_spacing: Default::default(),
+                &[FontRun {
                     len: buffer.len(),
                     font_id,
                 }],
@@ -668,7 +669,7 @@ impl TextSystem {
 #[derive(Deref)]
 pub struct WindowTextSystem {
     line_layout_cache: LineLayoutCache,
-    font_runs_buffer: Cell<Vec<FontRun>>,
+    font_runs_buffer: Cell<Vec<LayoutRun>>,
     #[deref]
     text_system: Arc<TextSystem>,
 }
@@ -919,7 +920,8 @@ impl WindowTextSystem {
                 {
                     font_run.len += run_len_within_line;
                 } else {
-                    font_runs.push(FontRun { letter_spacing: run.font.letter_spacing(),
+                    font_runs.push(LayoutRun {
+                        letter_spacing: run.font.letter_spacing(),
                         len: run_len_within_line,
                         font_id,
                     });
@@ -1035,7 +1037,8 @@ impl WindowTextSystem {
             {
                 font_run.len += run.len;
             } else {
-                font_runs.push(FontRun { letter_spacing: run.font.letter_spacing(),
+                font_runs.push(LayoutRun {
+                    letter_spacing: run.font.letter_spacing(),
                     len: run.len,
                     font_id,
                 });
@@ -1062,7 +1065,8 @@ impl WindowTextSystem {
             .layout_line(
                 buffer,
                 font_size,
-                &[FontRun { letter_spacing: Default::default(),
+                &[LayoutRun {
+                    letter_spacing: Pixels::ZERO,
                     len: buffer.len(),
                     font_id,
                 }],

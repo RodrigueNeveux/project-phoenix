@@ -29,7 +29,7 @@ opt-level = 2
 debug = false
 
 [patch.crates-io]
-gpui-pre = { git = "https://github.com/RoxasYTB/project-phoenix", rev = "d70204a8a2e71e6bd198367bb9edaa1594bfc7ec" }
-gpui-pre-wgpu = { git = "https://github.com/RoxasYTB/project-phoenix", rev = "d70204a8a2e71e6bd198367bb9edaa1594bfc7ec" }
+gpui-pre = { path = "vendor/gpui-pre" }
+gpui-pre-wgpu = { path = "vendor/gpui-pre-wgpu" }
 gpui-base = { git = "https://github.com/RoxasYTB/project-phoenix", rev = "d70204a8a2e71e6bd198367bb9edaa1594bfc7ec" }
 gpui-pre-linux = { git = "https://github.com/RoxasYTB/project-phoenix", rev = "9de5c47872aaf8b7a5d4c27a19875e29e9a15644" }
