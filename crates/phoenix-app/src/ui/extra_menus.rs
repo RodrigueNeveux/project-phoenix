@@ -793,6 +793,9 @@ pub fn render(app: &PhoenixApp, cx: &mut Context<PhoenixApp>) -> Option<AnyEleme
     if matches!(target, Target::SecurityKey { .. }) {
         return Some(context_menu::render_anchored(pos, gpui::Anchor::TopRight, items, dismiss));
     }
+    if matches!(target, Target::Role { .. }) {
+        return Some(context_menu::render_anchored_at(pos, gpui::Anchor::TopLeft, items, dismiss, 24));
+    }
     Some(context_menu::render(pos, items, dismiss))
 }
 
