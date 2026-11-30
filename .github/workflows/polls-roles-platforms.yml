@@ -1,0 +1,44 @@
+name: Phoenix poll and role checks
+
+on:
+  push:
+    branches: [ci/polls-roles-platforms]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+
+jobs:
+  test:
+    name: Build and tests on ${{ matrix.os }}
+    timeout-minutes: 45
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev libxcb1-dev libfontconfig-dev libssl-dev libasound2-dev libopus-dev pkg-config ffmpeg
+      - name: Install macOS dependencies
+        if: runner.os == 'macOS'
+        run: brew install autoconf automake libtool
+      - uses: Swatinem/rust-cache@v2.9.3
+        with:
+          cache-on-failure: true
+      - run: cargo check --locked -p phoenix-app --bin discord-phoenix
+      - run: cargo test --locked -p phoenix-app --lib poll_
+      - run: cargo test --locked -p phoenix-app --lib server_settings::roles::tests
+      - run: cargo test --locked -p phoenix-app --lib member_without_permissions_gets_no_server_settings
