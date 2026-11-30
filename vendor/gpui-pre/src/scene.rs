@@ -731,7 +731,9 @@ impl Scene {
             polychrome_sprites_iter: self.polychrome_sprites.iter().peekable(),
             surfaces_start: 0,
             surfaces_iter: self.surfaces.iter().peekable(),
+            #[cfg(not(any(target_os = "windows", target_os = "macos")))]
             backdrop_blurs_start: 0,
+            #[cfg(not(any(target_os = "windows", target_os = "macos")))]
             backdrop_blurs_iter: self.backdrop_blurs.iter().peekable(),
         }
     }
@@ -755,6 +757,7 @@ pub(crate) enum PrimitiveKind {
     SubpixelSprite,
     PolychromeSprite,
     Surface,
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     BackdropBlur,
 }
 
@@ -833,7 +836,9 @@ struct BatchIterator<'a> {
     polychrome_sprites_iter: Peekable<slice::Iter<'a, PolychromeSprite>>,
     surfaces_start: usize,
     surfaces_iter: Peekable<slice::Iter<'a, PaintSurface>>,
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     backdrop_blurs_start: usize,
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     backdrop_blurs_iter: Peekable<slice::Iter<'a, BackdropBlur>>,
 }
 
@@ -868,6 +873,7 @@ impl<'a> Iterator for BatchIterator<'a> {
                 self.surfaces_iter.peek().map(|s| s.order),
                 PrimitiveKind::Surface,
             ),
+            #[cfg(not(any(target_os = "windows", target_os = "macos")))]
             (
                 self.backdrop_blurs_iter.peek().map(|b| b.order),
                 PrimitiveKind::BackdropBlur,
@@ -1017,6 +1023,7 @@ impl<'a> Iterator for BatchIterator<'a> {
                 self.surfaces_start = surfaces_end;
                 Some(PrimitiveBatch::Surfaces(surfaces_start..surfaces_end))
             }
+            #[cfg(not(any(target_os = "windows", target_os = "macos")))]
             PrimitiveKind::BackdropBlur => {
                 let start = self.backdrop_blurs_start;
                 self.backdrop_blurs_iter.next();
@@ -1055,6 +1062,7 @@ pub enum PrimitiveBatch {
         range: Range<usize>,
     },
     Surfaces(Range<usize>),
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     BackdropBlurs(Range<usize>),
 }
 
@@ -1088,6 +1096,7 @@ impl PrimitiveBatch {
                 )
             }
             Self::Surfaces(range) => format!("surfaces ({})", range.len()),
+            #[cfg(not(any(target_os = "windows", target_os = "macos")))]
             Self::BackdropBlurs(range) => format!("backdrop blurs ({})", range.len()),
         }
     }
