@@ -5908,6 +5908,9 @@ impl Window {
         sigma: Pixels,
     ) {
         self.invalidator.debug_assert_paint();
+        if cfg!(any(target_os = "windows", target_os = "macos")) {
+            return;
+        }
         let opacity = self.element_opacity();
         if sigma <= Pixels::ZERO || opacity <= 0.0 {
             return;

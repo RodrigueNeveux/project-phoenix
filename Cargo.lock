@@ -2983,7 +2983,6 @@ dependencies = [
 [[package]]
 name = "gpui-pre"
 version = "0.3.12"
-source = "git+https://github.com/RoxasYTB/project-phoenix?rev=39ae710c728065d0648f8a14670ac7fc2d6a7a9a#39ae710c728065d0648f8a14670ac7fc2d6a7a9a"
 dependencies = [
  "accesskit",
  "anyhow",
