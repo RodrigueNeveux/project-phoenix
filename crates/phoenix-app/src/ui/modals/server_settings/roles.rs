@@ -442,7 +442,7 @@ pub fn pick_icon_emoji(pick: IconPick, cx: &mut Cx) {
 
 pub fn sorted_roles(s: &State) -> Vec<Value> {
     let mut v: Vec<Value> = s.list("roles").iter().filter(|r| kit::n(r, "id") != s.guild.0).cloned().collect();
-    v.sort_by_key(|r| (-(r.get("position").and_then(Value::as_i64).unwrap_or(0)), kit::n(r, "id")));
+    v.sort_by_key(|r| std::cmp::Reverse(role_rank(r)));
     if let Some(order) = &s.role_order {
         v.sort_by_key(|r| order.iter().position(|id| *id == kit::n(r, "id")).unwrap_or(usize::MAX));
     }
@@ -464,19 +464,17 @@ fn my_role_ids(app: &PhoenixApp, s: &State) -> Vec<u64> {
     app.members.get(&s.guild).and_then(|m| m.iter().find(|m| m.user == app.me.id)).map(|m| m.roles.iter().map(|r| r.0).collect()).unwrap_or_default()
 }
 
-fn my_top(app: &PhoenixApp, s: &State) -> i64 {
+fn role_rank(role: &Value) -> (i64, std::cmp::Reverse<u64>) {
+    (role.get("position").and_then(Value::as_i64).unwrap_or(0), std::cmp::Reverse(kit::n(role, "id")))
+}
+
+fn my_top_role<'a>(app: &PhoenixApp, s: &'a State) -> Option<&'a Value> {
     let mine = my_role_ids(app, s);
-    s.list("roles").iter().filter(|r| mine.contains(&kit::n(r, "id"))).filter_map(|r| r.get("position").and_then(Value::as_i64)).max().unwrap_or(0)
+    s.list("roles").iter().filter(|r| mine.contains(&kit::n(r, "id"))).max_by_key(|r| role_rank(r))
 }
 
 pub fn locked(app: &PhoenixApp, s: &State, r: &Value) -> bool {
-    let owner = app.guilds.iter().find(|g| g.id == s.guild).and_then(|g| g.owner) == Some(app.me.id);
-    !owner && r.get("position").and_then(Value::as_i64).unwrap_or(0) >= my_top(app, s)
-}
-
-fn my_top_role(app: &PhoenixApp, s: &State) -> Option<u64> {
-    let mine: Vec<u64> = app.members.get(&s.guild).and_then(|m| m.iter().find(|m| m.user == app.me.id)).map(|m| m.roles.iter().map(|r| r.0).collect()).unwrap_or_default();
-    s.list("roles").iter().filter(|r| mine.contains(&kit::n(r, "id"))).max_by_key(|r| (r.get("position").and_then(Value::as_i64).unwrap_or(0), std::cmp::Reverse(kit::n(r, "id")))).map(|r| kit::n(r, "id"))
+    !is_owner(app, s) && my_top_role(app, s).is_none_or(|top| role_rank(r) >= role_rank(top))
 }
 
 fn is_owner(app: &PhoenixApp, s: &State) -> bool {
@@ -487,7 +485,11 @@ pub fn lock_reason(app: &PhoenixApp, s: &State, r: &Value) -> Option<SharedStrin
     if kit::n(r, "id") == s.guild.0 || !locked(app, s, r) {
         return None;
     }
-    Some(if my_top_role(app, s) == Some(kit::n(r, "id")) { crate::t!("gs.role.lock_top") } else { crate::t!("gs.role.lock_higher") })
+    Some(if my_top_role(app, s).is_some_and(|top| kit::n(top, "id") == kit::n(r, "id")) {
+        crate::t!("gs.role.lock_top")
+    } else {
+        crate::t!("gs.role.lock_higher")
+    })
 }
 
 pub fn can_view_as(app: &PhoenixApp, s: &State, r: &Value) -> bool {
@@ -495,8 +497,7 @@ pub fn can_view_as(app: &PhoenixApp, s: &State, r: &Value) -> bool {
         return true;
     }
     let perms = crate::actions::has(app, Some(s.guild), crate::actions::MANAGE_GUILD) && crate::actions::has(app, Some(s.guild), crate::actions::MANAGE_ROLES);
-    let pos = r.get("position").and_then(Value::as_i64).unwrap_or(0);
-    perms && (pos < my_top(app, s) || my_top_role(app, s) == Some(kit::n(r, "id")))
+    perms && my_top_role(app, s).is_some_and(|top| role_rank(r) <= role_rank(top))
 }
 
 pub fn has_menu(app: &PhoenixApp, s: &State, r: &Value) -> bool {
@@ -1147,7 +1148,7 @@ fn drop_role(s: &mut State, order: &[u64]) {
         return;
     }
     let mut v: Vec<&Value> = s.list("roles").iter().filter(|r| kit::n(r, "id") != s.guild.0).collect();
-    v.sort_by_key(|r| -(r.get("position").and_then(Value::as_i64).unwrap_or(0)));
+    v.sort_by_key(|r| std::cmp::Reverse(role_rank(r)));
     let base: Vec<u64> = v.iter().map(|r| kit::n(r, "id")).collect();
     s.role_order = (next != base).then_some(next);
 }
@@ -2417,6 +2418,8 @@ pub fn editor(app: &PhoenixApp, s: &State, cx: &mut Cx) -> AnyElement {
         return div().into_any_element();
     };
     let name = if e.everyone { "@everyone".to_owned() } else { e.name0.clone() };
+    let (guild, role) = (s.guild, e.id);
+    let menu = s.list("roles").iter().find(|r| kit::n(r, "id") == role).is_some_and(|r| has_menu(app, s, r));
     let body = match e.tab {
         Tab::Display => display(app, s, e, cx),
         Tab::Permissions => permissions(app, s, e, cx),
@@ -2437,7 +2440,17 @@ pub fn editor(app: &PhoenixApp, s: &State, cx: &mut Cx) -> AnyElement {
                 .items_center()
                 .justify_between()
                 .child(text(crate::t!("gs.role.edit_title", name = name), 16., 20., FontWeight::SEMIBOLD, idx::TEXT_STRONG).truncate().min_w_0())
-                .child(gpui::svg().path(crate::icons::path("more-horizontal")).size(z(20.)).text_color(c(tok(idx::INTERACTIVE_TEXT_DEFAULT)))),
+                .child(
+                    kit::icon_btn("ss-role-editor-more", "more-horizontal", 24., 20., false)
+                        .when(menu, |b| {
+                            b.tooltip(crate::ui::tooltip::tip(crate::t!("gs.roles.more")))
+                                .on_click(move |ev, w, cx| {
+                                    cx.stop_propagation();
+                                    open_role_menu(guild, role, ev.position(), w);
+                                })
+                        })
+                        .when(!menu, |b| b.opacity(0.5).cursor_not_allowed()),
+                ),
         )
         .child(tabs(e, cx));
     let right = div()
@@ -2462,6 +2475,17 @@ pub fn editor(app: &PhoenixApp, s: &State, cx: &mut Cx) -> AnyElement {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn role_hierarchy_breaks_position_ties_by_snowflake() {
+        use super::role_rank;
+        use serde_json::json;
+        let older = json!({ "id": "110", "position": 4 });
+        let newer = json!({ "id": "120", "position": 4 });
+        let higher = json!({ "id": "130", "position": 5 });
+        assert!(role_rank(&older) > role_rank(&newer));
+        assert!(role_rank(&higher) > role_rank(&older));
+    }
+
     #[test]
     fn permission_rows_lock_like_the_client() {
         use super::{PermCtx, effective_perms};
