@@ -176,7 +176,7 @@ pub fn prepare(window: &mut Window, cx: &mut Context<PhoenixApp>) {
         if let Some(Modal::ChannelSettings(s)) = m {
             channel_settings::prepare_area(s, window, cx);
         } else if let Some(Modal::CreatePoll(s)) = m {
-            poll_create::prepare_question(s, window, cx);
+            poll_create::prepare(s, window, cx);
         } else if let Some(Modal::Nickname(s)) = m {
             nickname::prepare(s, window, cx);
         } else if let Some(Modal::CreateEvent(s)) = m {
@@ -259,7 +259,6 @@ pub fn prepare(window: &mut Window, cx: &mut Context<PhoenixApp>) {
         }
         Some(Modal::CreateChannel(s)) => create_channel::prepare(s, &mut mk),
         Some(Modal::ChannelSettings(s)) => channel_settings::prepare(s, &mut mk),
-        Some(Modal::CreatePoll(s)) => poll_create::prepare(s, &mut mk),
         Some(Modal::Report(r)) => r.viewport = Some(vp),
         Some(m @ (Modal::EditGroup(_) | Modal::FolderSettings(_))) => gdm::prepare(m, &mut mk),
         Some(Modal::GoLive(g)) => g.viewport = Some(vp),

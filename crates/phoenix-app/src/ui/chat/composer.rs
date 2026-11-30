@@ -279,6 +279,10 @@ fn attach_click(a: &mut PhoenixApp, ev: &gpui::ClickEvent, cx: &mut Context<Phoe
     cx.notify();
 }
 
+fn can_create_poll(channel_permissions: Option<u64>, guild_permissions: Option<u64>) -> bool {
+    guild_permissions.is_none_or(|guild| crate::ui::inbox::has_perm(channel_permissions.unwrap_or(guild), 1 << 49))
+}
+
 fn attach_menu(app: &PhoenixApp, cx: &mut Context<PhoenixApp>) -> Option<gpui::AnyElement> {
     use crate::ui::context_menu::{self, MenuItem};
     if !app.chat.attach_menu {
@@ -312,8 +316,8 @@ fn attach_menu(app: &PhoenixApp, cx: &mut Context<PhoenixApp>) -> Option<gpui::A
     if thread_ok {
         items.push(MenuItem::action(crate::t!("attach.thread"), Some(crate::icons::path("attach/thread-plus")), act(|a, ch, w, cx| a.open_create_thread(ch, w, cx))));
     }
-    let guild = app.channels.get(&ch).and_then(|c| c.guild);
-    if guild.is_none() || crate::actions::has(app, guild, 1 << 49) {
+    let guild_permissions = app.channels.get(&ch).and_then(|c| c.guild).map(|id| app.backend.guild_permissions(id));
+    if can_create_poll(app.backend.channel_permissions(ch), guild_permissions) {
         items.push(MenuItem::action(crate::t!("attach.poll"), Some(crate::icons::path("attach/poll")), act(|_, ch, w, _cx| {
             crate::actions::open_modal(crate::ui::modals::Modal::CreatePoll(crate::ui::modals::poll_create::State::new(ch)), Some(w));
         })));
@@ -1031,6 +1035,16 @@ pub(super) fn text_pad_y() -> f32 {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn poll_creation_uses_channel_permission_overrides() {
+        let send_polls = 1 << 49;
+        assert!(super::can_create_poll(None, None));
+        assert!(super::can_create_poll(None, Some(send_polls)));
+        assert!(!super::can_create_poll(Some(0), Some(send_polls)));
+        assert!(super::can_create_poll(Some(send_polls), Some(0)));
+        assert!(super::can_create_poll(Some(1 << 3), Some(0)));
+    }
+
     use super::{char_count, dot_frame, dot_timing, format_cooldown, should_show_send_button, slowmode_tip, too_long};
 
     #[test]
