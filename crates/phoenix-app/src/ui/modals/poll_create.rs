@@ -36,6 +36,7 @@ impl AnswerEmoji {
 pub struct AnswerSlot {
     pub input: Option<Entity<InputState>>,
     pub emoji: Option<AnswerEmoji>,
+    subscription: Option<gpui::Subscription>,
 }
 
 pub struct State {
@@ -47,6 +48,7 @@ pub struct State {
     pub list_open: bool,
     pub sending: bool,
     pub scheduled: Option<i64>,
+    question_subscription: Option<gpui::Subscription>,
 }
 
 thread_local! {
@@ -116,22 +118,23 @@ impl State {
             list_open: false,
             sending: false,
             scheduled: None,
+            question_subscription: None,
         }
     }
 }
 
-pub fn prepare_question(s: &mut State, window: &mut Window, cx: &mut Context<PhoenixApp>) {
+pub fn prepare(s: &mut State, window: &mut Window, cx: &mut Context<PhoenixApp>) {
     if s.question.is_none() {
         let ph = crate::t!("poll.question_ph");
         let q = cx.new(|cx| TextareaState::new(window, cx).auto_grow(1, 5).placeholder(ph));
         q.update(cx, |st, cx| st.focus(window, cx));
+        s.question_subscription = Some(cx.observe(&q, |_, _, cx| cx.notify()));
         s.question = Some(q);
     }
-}
-
-pub fn prepare(s: &mut State, mk: &mut impl FnMut(SharedString, &str, bool) -> Entity<InputState>) {
     for a in s.answers.iter_mut().filter(|a| a.input.is_none()) {
-        a.input = Some(mk(crate::t!("poll.answer_ph"), "", false));
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder(crate::t!("poll.answer_ph")));
+        a.subscription = Some(cx.observe(&input, |_, _, cx| cx.notify()));
+        a.input = Some(input);
     }
 }
 
@@ -177,8 +180,16 @@ fn field_box() -> gpui::Div {
         .text_size(z(16.))
 }
 
+fn question_is_valid(question: &str) -> bool {
+    !question.trim().is_empty() && question.chars().count() <= MAX_QUESTION
+}
+
 pub fn render(_app: &PhoenixApp, s: &State, cx: &mut Context<PhoenixApp>) -> AnyElement {
-    let qlen = s.question.as_ref().map_or(0, |q| q.read(cx).value().chars().count());
+    let question = s.question.as_ref().map(|q| q.read(cx).value()).unwrap_or_default();
+    let qlen = question.chars().count();
+    let can_post = !s.sending
+        && question_is_valid(&question)
+        && s.answers.iter().any(|slot| slot.input.as_ref().is_some_and(|input| !input.read(cx).value().trim().is_empty()));
     let mut body = div().pt(z(8.)).flex().flex_col();
     if let Some(q) = &s.question {
         body = body
@@ -334,7 +345,12 @@ pub fn render(_app: &PhoenixApp, s: &State, cx: &mut Context<PhoenixApp>) -> Any
                         .tooltip(crate::ui::tooltip::tip(schedule_label(scheduled)))
                         .on_click(cx.listener(|_, _, _, cx| open_schedule(cx))),
                 )
-                .child(button("poll-post", crate::t!("poll.post"), BtnKind::Primary).min_w(z(100.)).on_click(cx.listener(|a, _, _, cx| submit(a, cx)))),
+                .child(
+                    button("poll-post", crate::t!("poll.post"), BtnKind::Primary)
+                        .min_w(z(100.))
+                        .when(!can_post, |b| b.opacity(0.5).cursor_not_allowed())
+                        .when(can_post, |b| b.on_click(cx.listener(|a, _, _, cx| submit(a, cx)))),
+                ),
         );
     super::card(480., crate::t!("poll.create_title"), None, body.into_any_element(), Some(footer.into_any_element()), cx)
 }
@@ -346,7 +362,10 @@ fn submit(app: &mut PhoenixApp, cx: &mut Context<PhoenixApp>) {
         if s.sending {
             return;
         }
-        let question: String = s.question.as_ref().map(|q| q.read(cx).value().trim().to_string()).unwrap_or_default();
+        let question = s.question.as_ref().map(|q| q.read(cx).value()).unwrap_or_default();
+        if !question_is_valid(&question) {
+            return;
+        }
         let answers: Vec<crate::commands::PollAnswerDraft> = s
             .answers
             .iter()
@@ -359,7 +378,7 @@ fn submit(app: &mut PhoenixApp, cx: &mut Context<PhoenixApp>) {
                 Some((text, emoji))
             })
             .collect();
-        if question.is_empty() || answers.is_empty() || question.chars().count() > MAX_QUESTION {
+        if answers.is_empty() {
             return;
         }
         s.sending = true;
@@ -367,7 +386,7 @@ fn submit(app: &mut PhoenixApp, cx: &mut Context<PhoenixApp>) {
             s.scheduled,
             crate::commands::ParityRequest::CreatePoll {
                 channel: s.channel,
-                question,
+                question: question.trim().to_owned(),
                 answers,
                 hours: DURATIONS[s.duration],
                 multi: s.multi,
@@ -414,6 +433,13 @@ pub fn schedule_call(channel: Id, at: i64, question: &str, answers: &[crate::com
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn poll_question_validates_what_the_counter_displays() {
+        assert!(!question_is_valid(" \n\t "));
+        assert!(question_is_valid(&"é".repeat(MAX_QUESTION)));
+        assert!(!question_is_valid(&format!(" {}", "é".repeat(MAX_QUESTION))));
+    }
 
     #[test]
     fn scheduled_poll_goes_to_scheduled_messages_and_is_guarded() {
