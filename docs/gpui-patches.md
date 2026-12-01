@@ -889,6 +889,25 @@ saturate matrices), `backdrop_blur::tests` (region rounding and clamping), wgpu
 `headless_renderer_blurs_the_backdrop_inside_its_rounded_bounds` and
 `blur_shader_is_valid_wgsl`.
 
+## 28. Windows clipboard builds with the HTML flavour (`vendor/gpui-pre-windows`, `src/clipboard.rs` `read_string_from_clipboard`)
+
+Contributed by Rodrigue Neveux.
+
+**Problem.** The clipboard-html patch added an `html` field to `ClipboardString` in
+`vendor/gpui-pre` (commit 4cba5403), but `gpui-pre-windows` still came from crates.io and built
+`ClipboardString { text, metadata }`. `cargo build` failed on Windows with
+`error[E0063]: missing field 'html' in initializer of 'ClipboardString'`.
+
+**Patch.** The Windows reader sets `html: None`: it does not read a `text/html` flavour back.
+Writing the HTML flavour (CF_HTML) on Windows is not done yet, so copies from Phoenix carry
+plain text only there. Search `PHOENIX PATCH (clipboard-html)`.
+
+`vendor/gpui-pre-windows` is the crates.io `gpui-pre-windows` 0.3.12 source (lockfile and
+`Cargo.toml.orig` removed) with only this patch. It is wired by path for now, since a
+contributor cannot push a rev to origin. To share the build cache like the other GPUI crates:
+push it on its own branch of origin, set a `gpui-pre-windows` git rev in `Cargo.toml` and
+edit its `[[package]]` entry in `Cargo.lock`.
+
 ## Running the vendored tests
 
 The lib tests of both crates run from a small test-only workspace, `vendor/Cargo.toml`
