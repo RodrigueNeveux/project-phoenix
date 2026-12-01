@@ -556,6 +556,10 @@ fn member_row(
     member_row_in(app, entity, Some(g), mem, nick, owner)
 }
 
+fn dim_member_row(offline: bool, user: Id, current_user: Id) -> bool {
+    offline && user != current_user
+}
+
 pub fn member_row_in(
     app: &PhoenixApp,
     entity: &Entity<PhoenixApp>,
@@ -629,7 +633,7 @@ pub fn member_row_in(
         .flex()
         .items_center()
         .cursor_pointer()
-        .when(offline, |d| d.opacity(0.3))
+        .when(dim_member_row(offline, uid, app.me.id), |d| d.opacity(0.3))
         .hover(|s| s.bg(c(crate::theme::tok(crate::theme::generated::idx::INTERACTIVE_BACKGROUND_HOVER))).opacity(1.))
         .active(|s| s.bg(c(crate::theme::tok(crate::theme::generated::idx::INTERACTIVE_BACKGROUND_ACTIVE))))
         .relative()
@@ -866,6 +870,15 @@ pub(crate) fn self_sub_text(app: &PhoenixApp) -> Option<gpui::Div> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_other_offline_members_are_dimmed() {
+        let current_user = Id(1);
+        let other_user = Id(2);
+        assert!(!dim_member_row(true, current_user, current_user));
+        assert!(dim_member_row(true, other_user, current_user));
+        assert!(!dim_member_row(false, other_user, current_user));
+    }
 
     struct StatusRow(f32);
 
