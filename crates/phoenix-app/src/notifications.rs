@@ -14,6 +14,8 @@ pub mod content;
 pub mod dbus;
 pub mod reminders;
 pub mod restricted;
+#[cfg(windows)]
+pub mod windows;
 
 use content::Lookup;
 pub use phoenix_backend::types::notify_prefs::{ChannelPrefs, GuildPrefs, Level, NotifyPrefs, mute_now};
@@ -565,7 +567,11 @@ pub fn show(t: Toast) {
     let _ = dbus::send(dbus::Cmd::Show(t));
     #[cfg(not(target_os = "linux"))]
     std::thread::spawn(move || {
-        let _ = notify_rust::Notification::new().appname("Discord Phoenix").icon(crate::APP_ID).summary(&t.title).body(&t.body).show();
+        let mut n = notify_rust::Notification::new();
+        n.appname("Discord Phoenix").icon(crate::APP_ID).summary(&t.title).body(&t.body);
+        #[cfg(windows)]
+        n.app_id(windows::APP_USER_MODEL_ID);
+        let _ = n.show();
     });
 }
 
@@ -598,6 +604,8 @@ pub fn spawn(cx: &mut gpui::App) {
 #[cfg(not(target_os = "linux"))]
 pub fn spawn(_: &mut gpui::App) {
     phoenix_backend::hooks::install(Box::new(Hooks));
+    #[cfg(windows)]
+    windows::register();
 }
 
 #[cfg(target_os = "linux")]
