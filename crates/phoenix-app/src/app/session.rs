@@ -66,7 +66,7 @@ impl PhoenixApp {
                         }
                         None => {
                             this.login.account = None;
-                            this.login.error = Some(e.0.into())
+                            this.login.error = Some(e.user_message().to_owned().into())
                         }
                     },
                 }

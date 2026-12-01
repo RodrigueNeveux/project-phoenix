@@ -398,7 +398,7 @@ impl PhoenixApp {
                                 this.screen = Screen::Login;
                             }
                             if !e.0.is_empty() {
-                                this.login.error = Some(e.0.into());
+                                this.login.error = Some(e.user_message().to_owned().into());
                             }
                         }
                     }

@@ -25,6 +25,7 @@ pub struct BackendError(pub String);
 const REJECTED: &str = "\u{1}rejected\u{1}";
 const FIELDS: &str = "\u{2}fields\u{2}";
 const ACCOUNT: &str = "\u{3}account\u{3}";
+const OFFLINE: &str = "\u{4}offline\u{4}";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AccountStatus {
@@ -132,6 +133,18 @@ impl BackendError {
     }
     pub fn is_rejected(&self) -> bool {
         self.0.starts_with(REJECTED)
+    }
+    /// Discord could not be reached at all (DNS, refused or dropped connection), as opposed to an
+    /// answer from Discord. Worth retrying with the same credentials.
+    pub fn offline(msg: impl std::fmt::Display) -> Self {
+        Self(format!("{OFFLINE}{msg}"))
+    }
+    pub fn is_offline(&self) -> bool {
+        self.0.starts_with(OFFLINE)
+    }
+    /// The text to show the user, without the offline marker.
+    pub fn user_message(&self) -> &str {
+        self.0.strip_prefix(OFFLINE).unwrap_or(&self.0)
     }
 }
 
@@ -756,4 +769,19 @@ pub fn attachment_patch_body(list: &[AttachmentPatch]) -> serde_json::Value {
             })
             .collect(),
     )
+}
+
+#[cfg(test)]
+mod error_tests {
+    use super::BackendError;
+
+    #[test]
+    fn offline_errors_are_told_apart() {
+        let e = BackendError::offline("transport: dns error");
+        assert!(e.is_offline());
+        assert_eq!(e.user_message(), "transport: dns error");
+        assert!(!e.is_rejected() && e.account_status().is_none());
+        assert!(!BackendError("Invalid token.".into()).is_offline());
+        assert!(!BackendError::rejected("nope").is_offline());
+    }
 }

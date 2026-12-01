@@ -279,7 +279,13 @@ async fn connect(inner: Arc<Inner>, token: Secret, remember: bool) -> Result<Rea
     let (gateway, mut rx) = Gateway::spawn(cfg);
     if let Err(e) = rest.get_me().await {
         gateway.shutdown();
-        return Err(api_err(e));
+        return Err(match e {
+            ApiError::Http(e) => {
+                tracing_warn(&format!("Discord unreachable: {e}"));
+                BackendError::offline(phoenix_i18n::t!("login.network_error"))
+            }
+            e => api_err(e),
+        });
     }
     phoenix_base::perf::span("rest_get_me", t0);
     if let Some(snapshot::Core { cache, ready, adapter, .. }) = core {
@@ -707,7 +713,15 @@ impl Backend for DiscordBackend {
             let Some(tok) = tok else { return Err(err("")) };
             phoenix_base::perf::mark("keyring_loaded");
             *inner.pre_rest.lock() = Some(RestClient::new(tok.expose(), inner.props.clone()));
-            let res = connect(inner.clone(), tok, false).await;
+            // Like the official client, keep the cached session and retry while Discord cannot be
+            // reached, instead of sending the user back to the login screen.
+            let mut backoff = phoenix_api::rest::backoff::Backoff::new(1000., Some(30_000.), true);
+            let res = loop {
+                match connect(inner.clone(), tok.clone(), false).await {
+                    Err(e) if e.is_offline() => tokio::time::sleep(backoff.fail()).await,
+                    res => break res,
+                }
+            };
             if let Err(e) = &res
                 && e.0 == "Invalid token."
             {
