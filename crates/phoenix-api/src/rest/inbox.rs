@@ -87,7 +87,7 @@ impl RestClient {
     pub async fn save_message(&self, channel: ChannelId, message: MessageId) -> Result<()> {
         self.call_empty(
             Method::PUT,
-            "/users/@me/saved-messages",
+            &super::message_actions::saved_message_path(channel, message),
             Body::Json(json!({ "channel_id": channel, "message_id": message, "save_data": { "type": 0 } })),
         )
         .await

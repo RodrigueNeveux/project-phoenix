@@ -37,6 +37,12 @@ pub fn thread_body(name: &str) -> Value {
     json!({ "name": if name.is_empty() { "New Thread".to_owned() } else { name }, "auto_archive_duration": 4320, "location": "Message" })
 }
 
+// PUT_SAVED_MESSAGE in the client (docs/parity/ACTIONS.md): the item path. A PUT on the collection
+// answers 405 Method Not Allowed.
+pub fn saved_message_path(channel: ChannelId, message: MessageId) -> String {
+    format!("/users/@me/saved-messages/{channel}/{message}")
+}
+
 pub fn reminder_body(channel: ChannelId, message: MessageId, due_unix: u64) -> Value {
     json!({ "channel_id": channel, "message_id": message, "due_at": rfc3339(due_unix), "save_data": { "type": 0 } })
 }
@@ -100,7 +106,7 @@ impl RestClient {
     }
 
     pub async fn set_reminder(&self, channel: ChannelId, message: MessageId, due_unix: u64) -> Result<()> {
-        self.call_empty(Method::PUT, "/users/@me/saved-messages", Body::Json(reminder_body(channel, message, due_unix))).await
+        self.call_empty(Method::PUT, &saved_message_path(channel, message), Body::Json(reminder_body(channel, message, due_unix))).await
     }
 
     pub async fn get_reminders(&self) -> Result<Vec<Reminder>> {
@@ -164,6 +170,7 @@ mod tests {
         let r = reminder_body(Snowflake(1), Snowflake(2), 60);
         assert_eq!(r["due_at"], "1970-01-01T00:01:00Z");
         assert_eq!(r["message_id"], "2");
+        assert_eq!(saved_message_path(Snowflake(1), Snowflake(2)), "/users/@me/saved-messages/1/2");
     }
 
     #[test]
