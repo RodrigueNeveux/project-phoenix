@@ -565,12 +565,12 @@ pub fn show(t: Toast) {
     }
     #[cfg(target_os = "linux")]
     let _ = dbus::send(dbus::Cmd::Show(t));
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    std::thread::spawn(move || windows::show(&t));
+    #[cfg(all(not(target_os = "linux"), not(windows)))]
     std::thread::spawn(move || {
         let mut n = notify_rust::Notification::new();
         n.appname("Discord Phoenix").icon(crate::APP_ID).summary(&t.title).body(&t.body);
-        #[cfg(windows)]
-        n.app_id(windows::APP_USER_MODEL_ID);
         let _ = n.show();
     });
 }

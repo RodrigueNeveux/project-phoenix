@@ -32,6 +32,46 @@ pub fn register() {
     });
 }
 
+// Shown like the official client's toasts: the sender's avatar as a round app logo, the title in
+// bold and the message below. Silent, since Phoenix plays its own notification sounds.
+pub fn show(t: &super::Toast) {
+    use tauri_winrt_notification::{IconCrop, Toast};
+    let avatar = t.icon.as_deref().and_then(avatar_file);
+    let mut toast = Toast::new(APP_USER_MODEL_ID).title(&t.title).text1(&t.body).sound(None);
+    if let Some(path) = &avatar {
+        toast = toast.icon(path, if t.round { IconCrop::Circular } else { IconCrop::Square }, "");
+    }
+    if let Err(e) = toast.show() {
+        tracing::warn!(error = ?e, "could not show the toast");
+    }
+}
+
+pub fn avatar_cache_name(url: &str) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    url.hash(&mut h);
+    format!("{:016x}.png", h.finish())
+}
+
+// Toasts only load local images, so the avatar is fetched once into the cache directory.
+fn avatar_file(url: &str) -> Option<std::path::PathBuf> {
+    let dir = crate::paths::cache_dir()?.join("toast-avatars");
+    let path = dir.join(avatar_cache_name(url));
+    if path.exists() {
+        return Some(path);
+    }
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().ok()?;
+    let bytes = rt.block_on(async {
+        let http = reqwest::Client::builder().timeout(std::time::Duration::from_secs(3)).build().ok()?;
+        let r = http.get(url).send().await.ok()?.error_for_status().ok()?;
+        r.bytes().await.ok()
+    })?;
+    let img = image::load_from_memory(&bytes).ok()?;
+    std::fs::create_dir_all(&dir).ok()?;
+    img.save_with_format(&path, image::ImageFormat::Png).ok()?;
+    Some(path)
+}
+
 pub fn shortcut_path(appdata: &std::path::Path) -> std::path::PathBuf {
     appdata.join(r"Microsoft\Windows\Start Menu\Programs").join(format!("{DISPLAY_NAME}.lnk"))
 }
@@ -118,5 +158,13 @@ mod tests {
         let p = shortcut_path(std::path::Path::new(r"C:\Users\x\AppData\Roaming"));
         assert_eq!(p, std::path::Path::new(r"C:\Users\x\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Discord Phoenix.lnk"));
         assert_eq!(PKEY_APP_USER_MODEL_ID.pid, 5);
+    }
+
+    #[test]
+    fn avatar_cache_name_is_stable_per_url() {
+        let a = avatar_cache_name("https://cdn.discordapp.com/avatars/1/a.png?size=128");
+        assert_eq!(a, avatar_cache_name("https://cdn.discordapp.com/avatars/1/a.png?size=128"));
+        assert_ne!(a, avatar_cache_name("https://cdn.discordapp.com/avatars/2/b.png?size=128"));
+        assert!(a.ends_with(".png") && a.len() == 20);
     }
 }
