@@ -6542,6 +6542,7 @@ dependencies = [
  "unicode-segmentation",
  "wayland-client",
  "wayland-protocols",
+ "windows 0.62.2",
  "wuff",
  "zbus 5.19.0",
 ]
