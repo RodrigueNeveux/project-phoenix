@@ -146,15 +146,9 @@ impl PhoenixApp {
                 continue;
             }
             b.sort_by_cached_key(|x| users.get(&members[*x].user).map(|u| u.display_name.to_lowercase()));
-            let title = if bi < hoisted.len() {
-                hoisted[bi].name.to_uppercase()
-            } else if bi == hoisted.len() {
-                crate::t!("friends.h_online").to_string()
-            } else {
-                crate::t!("members.h_offline").to_string()
-            };
-            self.lists.member_rows
-                .push(MemberRow::Header(format!("{title} — {}", b.len()).into()));
+            let role = hoisted.get(bi).copied();
+            let header = local_member_header(role, bi > hoisted.len(), b.len());
+            self.lists.member_rows.push(MemberRow::Header(header.into()));
             self.lists.member_rows.extend(b.into_iter().map(MemberRow::Member));
         }
         self.lists.member_list.reset(self.lists.member_rows.len() + 1);
@@ -260,5 +254,42 @@ impl PhoenixApp {
             .map(|m| m.presence)
             .or(known)
             .unwrap_or(Presence::Offline)
+    }
+}
+
+fn local_member_header(role: Option<&Role>, offline: bool, count: usize) -> String {
+    let title = match role {
+        Some(role) => role.name.clone(),
+        None if offline => crate::t!("status.offline"),
+        None => crate::t!("status.online"),
+    };
+    format!("{title} — {count}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn local_offline_header_uses_the_presence_label() {
+        assert_eq!(
+            local_member_header(None, true, 1),
+            format!("{} — 1", crate::t!("status.offline")),
+        );
+    }
+
+    #[test]
+    fn local_role_header_preserves_the_role_name() {
+        let role = Role {
+            id: Id(1),
+            name: "Demo Moderators".into(),
+            color: None,
+            position: 1,
+            hoist: true,
+            icon: None,
+            managed: false,
+            connection: false,
+        };
+        assert_eq!(local_member_header(Some(&role), false, 2), "Demo Moderators — 2");
     }
 }
