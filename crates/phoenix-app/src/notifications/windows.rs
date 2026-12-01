@@ -4,6 +4,14 @@
 // but Windows 11 (checked on build 26300) still drops toasts from an ID that no Start menu shortcut
 // carries: they reach the notification database and are never shown. So Phoenix also keeps a
 // "Discord Phoenix" shortcut in the user's Start menu with System.AppUserModel.ID set to its ID.
+//
+// The notification shell only loads local images from the temp directory (checked on the same
+// build: the same PNG shows from %TEMP% and is dropped from %LOCALAPPDATA% or %APPDATA%), so the
+// header icon and the avatars live there.
+
+fn toast_dir() -> std::path::PathBuf {
+    std::env::temp_dir().join("discord-phoenix")
+}
 
 pub const APP_USER_MODEL_ID: &str = "RoxasYTB.DiscordPhoenix";
 pub const DISPLAY_NAME: &str = "Discord Phoenix";
@@ -53,9 +61,9 @@ pub fn avatar_cache_name(url: &str) -> String {
     format!("{:016x}.png", h.finish())
 }
 
-// Toasts only load local images, so the avatar is fetched once into the cache directory.
+// Toasts only load local images, so the avatar is fetched once into the toast directory.
 fn avatar_file(url: &str) -> Option<std::path::PathBuf> {
-    let dir = crate::paths::cache_dir()?.join("toast-avatars");
+    let dir = toast_dir().join("toast-avatars");
     let path = dir.join(avatar_cache_name(url));
     if path.exists() {
         return Some(path);
@@ -102,6 +110,12 @@ fn write_start_shortcut() -> Result<(), String> {
                 link.SetWorkingDirectory(&HSTRING::from(dir.as_os_str()))?;
             }
             link.SetDescription(&HSTRING::from(DISPLAY_NAME))?;
+            // The toast header shows the shortcut's icon; point it at Phoenix's icon file instead
+            // of relying on the one embedded in the executable.
+            let icon = toast_dir().join("notification-icon.ico");
+            if icon.exists() {
+                link.SetIconLocation(&HSTRING::from(icon.as_os_str()), 0)?;
+            }
             let store: IPropertyStore = link.cast()?;
             store.SetValue(&PKEY_APP_USER_MODEL_ID, &PROPVARIANT::from(APP_USER_MODEL_ID))?;
             store.Commit()?;
@@ -117,7 +131,7 @@ fn write_start_shortcut() -> Result<(), String> {
 fn write_registration() -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let dir = crate::paths::cache_dir().ok_or("no cache dir")?;
+    let dir = toast_dir();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let icon = dir.join("notification-icon.ico");
     if std::fs::read(&icon).ok().as_deref() != Some(ICON) {
