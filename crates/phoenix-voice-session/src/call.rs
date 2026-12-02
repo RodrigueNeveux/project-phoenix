@@ -159,6 +159,8 @@ struct State {
     call_view: Option<phoenix_voice::sink_wants::CallView>,
     #[cfg(target_os = "linux")]
     ptt_portal: Option<phoenix_voice::hotkey::GlobalPtt>,
+    #[cfg(windows)]
+    ptt_hotkey: Option<phoenix_voice::win_hotkey::Worker>,
 }
 
 pub struct VoiceManager {
@@ -1016,7 +1018,24 @@ impl VoiceManager {
         }));
     }
 
-    #[cfg(not(target_os = "linux"))]
+    // The other global keybinds are bound by phoenix-desktop; this one only carries the push to
+    // talk key from the voice settings, like the Linux portal's SHORTCUT_ID.
+    #[cfg(windows)]
+    fn bind_portal(&self, st: &mut State) {
+        let keys: Vec<(String, String)> = st.ptt_key.iter().map(|k| ("push-to-talk".to_owned(), k.clone())).collect();
+        if keys.is_empty() && st.ptt_hotkey.is_none() {
+            return;
+        }
+        if st.ptt_hotkey.is_none() {
+            let control = self.control.clone();
+            st.ptt_hotkey = phoenix_voice::win_hotkey::Worker::start(move |_, down| control.set_ptt_pressed(down), |_| {}).ok();
+        }
+        if let Some(w) = st.ptt_hotkey.as_ref() {
+            w.replace(keys);
+        }
+    }
+
+    #[cfg(not(any(target_os = "linux", windows)))]
     fn bind_portal(&self, _st: &mut State) {}
 }
 

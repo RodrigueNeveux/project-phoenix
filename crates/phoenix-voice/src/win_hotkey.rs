@@ -1,53 +1,62 @@
-use std::{ptr::null_mut, sync::mpsc, thread, time::Duration};
+use std::{sync::mpsc, thread, time::Duration};
 
-use windows_sys::Win32::UI::{
-    Input::KeyboardAndMouse::{
-        MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, RegisterHotKey, UnregisterHotKey, VK_BACK, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F1,
-        VK_HOME, VK_INSERT, VK_LEFT, VK_NEXT, VK_OEM_3, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_SPACE, VK_TAB, VK_UP,
-    },
-    WindowsAndMessaging::{MSG, PM_REMOVE, PeekMessageW, WM_HOTKEY},
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, VK_BACK, VK_CONTROL, VK_DELETE, VK_DOWN, VK_END, VK_ESCAPE, VK_F1, VK_HOME, VK_INSERT, VK_LEFT, VK_LWIN, VK_MENU, VK_NEXT,
+    VK_OEM_3, VK_PRIOR, VK_RETURN, VK_RIGHT, VK_RWIN, VK_SHIFT, VK_SPACE, VK_TAB, VK_UP,
 };
 
 type Keys = Vec<(String, String)>;
 
+const POLL: Duration = Duration::from_millis(10);
+const IDLE: Duration = Duration::from_secs(60);
+
+pub const MOD_CTRL: u8 = 1;
+pub const MOD_ALT: u8 = 2;
+pub const MOD_SHIFT: u8 = 4;
+pub const MOD_WIN: u8 = 8;
+
+// Global keybinds are read from the keyboard state instead of RegisterHotKey: the client lets a
+// keybind work while another app has focus without taking the key away from it, push to talk needs
+// the release as well as the press, and a keybind may be a single key such as F8 or `.
 pub struct Worker(mpsc::Sender<Keys>);
 
+struct Bound {
+    id: String,
+    modifiers: u8,
+    key: u16,
+    down: bool,
+}
+
 impl Worker {
-    pub fn start(event: impl Fn(&str) + Send + 'static, registered: impl Fn(Keys) + Send + 'static) -> std::io::Result<Self> {
+    pub fn start(event: impl Fn(&str, bool) + Send + 'static, registered: impl Fn(Keys) + Send + 'static) -> std::io::Result<Self> {
         let (sender, receiver) = mpsc::channel::<Keys>();
-        thread::Builder::new().name("phoenix-game-hotkeys".into()).spawn(move || {
-            let mut active: Vec<(i32, String, String)> = Vec::new();
+        thread::Builder::new().name("phoenix-global-keybinds".into()).spawn(move || {
+            let mut active: Vec<Bound> = Vec::new();
             loop {
-                let wait = if active.is_empty() {
-                    Duration::from_secs(60)
-                } else {
-                    Duration::from_millis(24)
-                };
-                match receiver.recv_timeout(wait) {
+                match receiver.recv_timeout(if active.is_empty() { IDLE } else { POLL }) {
                     Ok(keys) => {
-                        unregister(&mut active);
-                        for (index, (id, stroke)) in keys.into_iter().enumerate() {
+                        release(&mut active, &event);
+                        let mut bound = Vec::new();
+                        for (id, stroke) in keys {
                             let Some((modifiers, key)) = parse(&stroke) else { continue };
-                            let native = index as i32 + 1;
-                            // SAFETY: The null HWND binds the hotkey to this thread and the native id is unique here.
-                            if unsafe { RegisterHotKey(null_mut(), native, modifiers | MOD_NOREPEAT, key) } != 0 {
-                                active.push((native, id, stroke));
-                            }
+                            active.push(Bound { id: id.clone(), modifiers, key, down: false });
+                            bound.push((id, stroke));
                         }
-                        registered(active.iter().map(|(_, id, stroke)| (id.clone(), stroke.clone())).collect());
+                        registered(bound);
                     }
                     Err(mpsc::RecvTimeoutError::Disconnected) => break,
                     Err(mpsc::RecvTimeoutError::Timeout) => {}
                 }
-                let mut msg = MSG::default();
-                // SAFETY: The thread owns its message queue and msg is valid writable storage.
-                while unsafe { PeekMessageW(&mut msg, null_mut(), WM_HOTKEY, WM_HOTKEY, PM_REMOVE) } != 0 {
-                    if let Some((_, id, _)) = active.iter().find(|(native, _, _)| *native as usize == msg.wParam) {
-                        event(id);
+                let held = modifiers_down();
+                for b in &mut active {
+                    let now = pressed(b.modifiers, held, is_down(b.key));
+                    if now != b.down {
+                        b.down = now;
+                        event(&b.id, now);
                     }
                 }
             }
-            unregister(&mut active);
+            release(&mut active, &event);
             registered(Vec::new());
         })?;
         Ok(Self(sender))
@@ -58,16 +67,34 @@ impl Worker {
     }
 }
 
-fn unregister(active: &mut Vec<(i32, String, String)>) {
-    for (id, _, _) in active.drain(..) {
-        // SAFETY: Every id in active was registered on the current thread.
-        unsafe {
-            UnregisterHotKey(null_mut(), id);
+fn release(active: &mut Vec<Bound>, event: &impl Fn(&str, bool)) {
+    for b in active.drain(..) {
+        if b.down {
+            event(&b.id, false);
         }
     }
 }
 
-fn parse(stroke: &str) -> Option<(u32, u32)> {
+fn is_down(vk: u16) -> bool {
+    // SAFETY: GetAsyncKeyState only reads the global key state for a virtual-key code.
+    unsafe { GetAsyncKeyState(i32::from(vk)) as u16 & 0x8000 != 0 }
+}
+
+fn modifiers_down() -> u8 {
+    let mut m = 0;
+    for (vk, bit) in [(VK_CONTROL, MOD_CTRL), (VK_MENU, MOD_ALT), (VK_SHIFT, MOD_SHIFT), (VK_LWIN, MOD_WIN), (VK_RWIN, MOD_WIN)] {
+        if is_down(vk) {
+            m |= bit;
+        }
+    }
+    m
+}
+
+pub fn pressed(required: u8, held: u8, key_down: bool) -> bool {
+    key_down && held & required == required
+}
+
+pub fn parse(stroke: &str) -> Option<(u8, u16)> {
     let mut modifiers = 0;
     let mut parts = stroke.split('-').peekable();
     while let Some(part) = parts.next() {
@@ -88,9 +115,9 @@ fn parse(stroke: &str) -> Option<(u32, u32)> {
                 "right" => VK_RIGHT,
                 "up" => VK_UP,
                 "down" => VK_DOWN,
-                "grave" => VK_OEM_3,
+                "grave" | "`" => VK_OEM_3,
                 key if key.len() == 1 && key.as_bytes()[0].is_ascii_alphanumeric() => u16::from(key.as_bytes()[0].to_ascii_uppercase()),
-                function if function.starts_with('f') => {
+                function if function.len() > 1 && function.starts_with('f') => {
                     let number: u16 = function[1..].parse().ok()?;
                     if !(1..=24).contains(&number) {
                         return None;
@@ -99,15 +126,44 @@ fn parse(stroke: &str) -> Option<(u32, u32)> {
                 }
                 _ => return None,
             };
-            return (modifiers != 0).then_some((modifiers, u32::from(key)));
+            return Some((modifiers, key));
         }
         modifiers |= match part {
             "alt" => MOD_ALT,
-            "ctrl" => MOD_CONTROL,
+            "ctrl" => MOD_CTRL,
             "shift" => MOD_SHIFT,
             "cmd" | "win" | "platform" | "super" => MOD_WIN,
             _ => return None,
         };
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn single_keys_and_chords_parse_like_the_keybind_editor_writes_them() {
+        assert_eq!(parse("f8"), Some((0, VK_F1 + 7)));
+        assert_eq!(parse("`"), Some((0, VK_OEM_3)));
+        assert_eq!(parse("m"), Some((0, u16::from(b'M'))));
+        assert_eq!(parse("ctrl-shift-m"), Some((MOD_CTRL | MOD_SHIFT, u16::from(b'M'))));
+        assert_eq!(parse("alt-f9"), Some((MOD_ALT, VK_F1 + 8)));
+        assert_eq!(parse("super-space"), Some((MOD_WIN, VK_SPACE)));
+        assert_eq!(parse("f"), Some((0, u16::from(b'F'))));
+        assert_eq!(parse("f25"), None);
+        assert_eq!(parse("hyper-m"), None);
+        assert_eq!(parse(""), None);
+    }
+
+    #[test]
+    fn a_bind_is_held_while_its_key_and_modifiers_are_down() {
+        assert!(pressed(0, 0, true));
+        assert!(pressed(0, MOD_SHIFT, true));
+        assert!(!pressed(0, 0, false));
+        assert!(pressed(MOD_CTRL, MOD_CTRL | MOD_SHIFT, true));
+        assert!(!pressed(MOD_CTRL | MOD_SHIFT, MOD_CTRL, true));
+        assert!(!pressed(MOD_CTRL, MOD_CTRL, false));
+    }
 }

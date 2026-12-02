@@ -149,16 +149,19 @@ pub fn sync_global<H: KeybindHost>(app: &H) {
     sync_portal(app);
 }
 
+pub fn windows_keys(list: &[Keybind], available: impl Fn(Action) -> bool) -> Vec<(String, String)> {
+    let mut keys: Vec<(String, String)> = global_list(list).into_iter().map(|(id, _, shortcut)| (id, shortcut)).collect();
+    keys.retain(|(id, _)| list.iter().find(|b| portal_id(b.id) == *id).is_some_and(|b| available(b.action)));
+    keys
+}
+
 #[cfg(windows)]
 fn sync_windows<H: KeybindHost>(app: &H) {
     thread_local! {
         static WORKER: RefCell<Option<phoenix_voice::win_hotkey::Worker>> = const { RefCell::new(None) };
         static LAST: RefCell<Vec<(String, String)>> = const { RefCell::new(Vec::new()) };
     }
-    let keys: Vec<_> = app.keybinds().iter()
-        .filter(|key| key.enabled && !key.shortcut.is_empty()
-            && matches!(key.action, Action::SaveClip | Action::ToggleOverlay) && app.keybind_available(key.action))
-        .map(|key| (portal_id(key.id), key.shortcut.clone())).collect();
+    let keys = windows_keys(app.keybinds(), |a| app.keybind_available(a));
     let changed = LAST.with(|last| *last.borrow() != keys);
     if !changed {
         return;
@@ -167,7 +170,7 @@ fn sync_windows<H: KeybindHost>(app: &H) {
         let mut worker = slot.borrow_mut();
         if worker.is_none() {
             *worker = phoenix_voice::win_hotkey::Worker::start(
-                |id| global_event(id, false),
+                global_event,
                 |keys| {
                     if let Ok(mut bound) = windows_bound().lock() {
                         *bound = keys;
@@ -289,6 +292,21 @@ mod tests {
         assert!(portal_bound(3) && !portal_bound(0));
         set_portal(None);
         assert_eq!(portal_trigger(3), None);
+    }
+
+    #[test]
+    fn windows_binds_every_live_global_keybind_it_can_use() {
+        let k = |id, action, shortcut: &str, enabled| Keybind { id, action, shortcut: shortcut.into(), enabled, channel: None };
+        let list = vec![
+            k(0, Action::PushToTalk, "f8", true),
+            k(1, Action::ToggleMute, "ctrl-shift-m", true),
+            k(2, Action::ToggleDeafen, "ctrl-shift-d", true),
+            k(3, Action::SaveClip, "alt-f9", true),
+            k(4, Action::PushToMute, "f10", false),
+            k(5, Action::Unassigned, "f11", true),
+        ];
+        let keys = windows_keys(&list, |a| a != Action::SaveClip);
+        assert_eq!(keys, [("kb-0".into(), "f8".into()), ("kb-1".into(), "ctrl-shift-m".into()), ("kb-2".into(), "ctrl-shift-d".into())]);
     }
 
     #[test]
